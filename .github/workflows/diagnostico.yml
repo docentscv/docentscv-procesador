@@ -1,0 +1,17 @@
+name: Diagnostico temporal
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Instalar conector de base de datos
+        run: pip install --quiet --disable-pip-version-check psycopg2-binary
+      - uses: actions/checkout@v4
+      - name: Ejecutar diagnóstico
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python3 diagnosticar_dificil.py
