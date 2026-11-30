@@ -436,6 +436,45 @@ def vincular_pendientes(psql, lit, enviar_mail=enviar):
     return len(filas)
 
 
+# ---------- recordatorio puntual: activa las notificaciones ----------
+def recordar_push(psql, lit, enviar_mail=enviar, simular=False):
+    """Envío puntual (se lanza a mano, no en cada pasada) para quien tiene la cuenta activa hoy (prueba o pagado),
+    quiere avisos por email, y todavía no ha activado las notificaciones push en ningún dispositivo."""
+    clave = os.environ.get('BREVO_API_KEY', '').strip().strip('"\'')
+    if not clave and not simular: print('recordar_push: falta el secreto BREVO_API_KEY; no se envía nada'); return 0
+    remitente = os.environ.get('BREVO_SENDER', '').strip() or 'docentscv@gmail.com'
+    txt = psql("""
+        select coalesce(jsonb_agg(t), '[]'::jsonb) from (
+            select p.id as user_id, p.avisos_token as token, au.email as email
+            from perfiles p
+            join auth.users au on au.id = p.id
+            join accesos a on a.user_id = p.id
+            where p.avisos = true and au.email is not null
+            and (a.pagado_hasta >= current_date or a.prueba_inicio >= current_date - 14)
+            and not exists (select 1 from push_suscripciones ps where ps.user_id = p.id)
+        ) t
+    """, tuples=True).strip()
+    filas = json.loads(txt or '[]')
+    print(f'recordar_push: {len(filas)} destinatario(s) sin notificaciones activadas y con cuenta activa hoy')
+    if simular: return len(filas)
+    mails = 0
+    for r in filas[:MAXIMO]:
+        baja = f'{WEB}#baja={r["token"]}'
+        h = (f'<div style="font-family:Arial,sans-serif;font-size:15px;color:#1a2433;max-width:560px"><h2 style="margin:0 0 8px">🔔 Activa las notificaciones</h2>'
+             f'<p style="margin:0 0 10px">Para que no se te escape ninguna plaza, puedes activar un aviso en tu móvil u ordenador: en cuanto se publiquen plazas ofertadas en tus bolsas, te llega una notificación al instante, sin tener que entrar a mirar.</p>'
+             f'<p style="margin:0 0 10px">Es opcional, tarda diez segundos y puedes desactivarlo cuando quieras desde <b>Mi apartado → Ajustes y avisos</b>.</p>'
+             f'<p style="margin:20px 0 6px"><a href="{WEB}" style="background:#0F7B8A;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;display:inline-block">Activar notificaciones</a></p>'
+             f'<p style="font-size:12px;color:#667;margin-top:24px">Recibes este correo porque tienes avisos activados en DocentsCV. <a href="{baja}">Dejar de recibir avisos por email</a>.</p></div>')
+        t = ('Activa las notificaciones\n\nPara que no se te escape ninguna plaza, activa un aviso en tu móvil u ordenador: en cuanto se '
+             'publiquen plazas ofertadas en tus bolsas, te llega una notificación al instante.\n\nEs opcional y lo activas en Mi apartado → '
+             f'Ajustes y avisos: {WEB}\n\nDejar de recibir avisos por email: {baja}\n')
+        try: enviar_mail(clave, remitente, r['email'], '🔔 Activa las notificaciones y no te pierdas ninguna plaza · DocentsCV', h, t, baja); mails += 1
+        except urllib.error.HTTPError as e: print('recordar_push: error de Brevo', e.code, e.read().decode()[:200])
+        except Exception as e: print('recordar_push: error', repr(e)[:200])
+    print(f'recordar_push: {mails} email(s) enviado(s)')
+    return mails
+
+
 def marcar_vivo(psql, lit):
     """Marca de «estoy vivo» para el vigilante: hora de la última pasada completa del procesador."""
     psql("insert into config(clave, valor) values ('procesador_ok', to_char(now() at time zone 'utc', 'YYYY-MM-DD\"T\"HH24:MI:SS\"+00:00\"')) "
