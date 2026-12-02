@@ -491,7 +491,7 @@ MOTIVOS_PRORROGA = [
 # pago real en el panel de administración ni en el embudo, solo como prórroga gratuita. Aun así,
 # ACTUALIZAR_BD_CONFIRMADO se queda en False hasta que Fede diga que se envíe de verdad (afecta a
 # datos de pago de 58 personas reales y envía un correo a cada una; no tiene vuelta atrás fácil).
-ACTUALIZAR_BD_CONFIRMADO = False
+ACTUALIZAR_BD_CONFIRMADO = True   # confirmado por Fede el 2/12/2026: origen='regalo' ok, enviar hoy con enlaces mailto
 
 def candidatos_prorroga(psql, lit):
     """Quienes cumplieron el día 15 de prueba el 30/11 o el 1/12/2026 y hoy siguen sin pagar (ni de regalo)."""
