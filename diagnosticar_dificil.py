@@ -2,7 +2,8 @@ import os, psycopg2
 con = psycopg2.connect(os.environ['DATABASE_URL']); con.autocommit = True; cur = con.cursor()
 
 SQL = r"""
-CREATE OR REPLACE FUNCTION public.admin_usuarios()
+DROP FUNCTION public.admin_usuarios();
+CREATE FUNCTION public.admin_usuarios()
  RETURNS TABLE(email text, nombre text, alta timestamp with time zone, ultimo_acceso timestamp with time zone, estado text, prueba_inicio date, pagado_hasta date, pagado_el timestamp with time zone, origen text, confirmado boolean, esp_maestros text[], esp_profesor text[], bolsas_listas text[], tg_vinculado boolean, tg_activo boolean)
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
