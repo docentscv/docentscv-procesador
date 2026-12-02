@@ -1,0 +1,39 @@
+# DocentsCV · Lanzar a mano la prórroga de 10 días + encuesta de 1 clic a quien cumplió el día 15 de
+# prueba el 30/11 o el 1/12/2026 y sigue sin pagar.
+# Por defecto SOLO CUENTA (no toca nada). El envío real además necesita que, en avisos.py, Fede haya
+# confirmado el punto pendiente (ACTUALIZAR_BD_CONFIRMADO) — ver el aviso en ese archivo.
+name: Prórroga de prueba + encuesta de motivos
+on:
+  workflow_dispatch:
+    inputs:
+      enviar_de_verdad:
+        description: '¿Enviar de verdad? (si no, solo cuenta a cuántos afectaría)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  prorroga:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar psql
+        run: |
+          if command -v psql >/dev/null; then echo "Ya estaba instalado"; exit 0; fi
+          if timeout 150 sudo apt-get update -qq -o Acquire::Retries=1 -o Acquire::http::Timeout=15 \
+             && timeout 150 sudo apt-get install -y -qq -o Acquire::Retries=1 -o Acquire::http::Timeout=15 postgresql-client; then
+            exit 0
+          fi
+          echo "::warning::Los servidores de Ubuntu no responden; instalo psql desde conda-forge"
+          cd "$HOME"
+          curl -fsSL --retry 5 --retry-delay 5 https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj bin/micromamba
+          ./bin/micromamba create -y -q -r "$HOME/mamba" -p "$HOME/herr" -c conda-forge postgresql
+          echo "$HOME/herr/bin" >> "$GITHUB_PATH"
+      - name: Enviar prórroga
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          BREVO_SENDER: ${{ secrets.BREVO_SENDER }}
+          SIMULAR: ${{ inputs.enviar_de_verdad == true && 'false' || 'true' }}
+        run: python3 prorroga_prueba.py

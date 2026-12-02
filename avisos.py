@@ -1,7 +1,7 @@
 """Avisos por email (Brevo) cuando se cargan las plazas ofertadas de un día.
 Se envía como mucho MAXIMO emails por ejecución (el plan gratuito de Brevo permite 300 al día);
 quien no llegue recibirá el aviso en la siguiente ejecución (cada 15 min)."""
-import os, re, json, html, base64, urllib.request, urllib.error, datetime
+import os, re, json, html, base64, urllib.request, urllib.error, urllib.parse, datetime
 
 WEB = 'https://docentscv.github.io/'
 MAXIMO = 250
@@ -472,6 +472,93 @@ def recordar_push(psql, lit, enviar_mail=enviar, simular=False):
         except urllib.error.HTTPError as e: print('recordar_push: error de Brevo', e.code, e.read().decode()[:200])
         except Exception as e: print('recordar_push: error', repr(e)[:200])
     print(f'recordar_push: {mails} email(s) enviado(s)')
+    return mails
+
+
+COHORTE_PRORROGA = ['2026-11-16', '2026-11-17']   # prueba_inicio de quienes cumplen 15 días el 30/11 y el 1/12/2026
+DIAS_EXTENSION = 10
+MOTIVOS_PRORROGA = [
+    ('no_hecho_falta', 'Todavía no me ha hecho falta'),
+    ('no_confio', 'No sé si confiar en una web nueva'),
+    ('precio', 'El precio no me convence'),
+    ('olvido', 'Se me olvidó'),
+]
+# OJO (pendiente de confirmar con Fede antes del primer envío real, ver avisos_prorroga.sql):
+# todavía no toca el campo `origen` de `accesos` en la actualización real porque no está confirmado
+# si ese campo es el mismo que distingue pagos reales de regalos, o si se usa también para
+# atribución de canal (redes/boca a boca). Hasta confirmarlo, ACTUALIZAR_BD se queda en False y
+# la función solo informa a cuántos afectaría (no escribe nada), aunque se lance con SIMULAR=false.
+ACTUALIZAR_BD_CONFIRMADO = False
+
+def candidatos_prorroga(psql, lit):
+    """Quienes cumplieron el día 15 de prueba el 30/11 o el 1/12/2026 y hoy siguen sin pagar (ni de regalo)."""
+    fechas = ','.join(lit(f) for f in COHORTE_PRORROGA)
+    txt = psql(f"""
+        select coalesce(jsonb_agg(t), '[]'::jsonb) from (
+            select p.id as user_id, p.avisos_token as token, au.email as email,
+                   a.prueba_inicio::text as prueba_inicio,
+                   (a.prueba_inicio + (14 + {DIAS_EXTENSION}))::text as nueva_fecha
+            from perfiles p
+            join auth.users au on au.id = p.id
+            join accesos a on a.user_id = p.id
+            where a.prueba_inicio in ({fechas})
+            and (a.pagado_hasta is null or a.pagado_hasta < current_date)
+            and au.email is not null
+        ) t
+    """, tuples=True).strip()
+    return json.loads(txt or '[]')
+
+def prorroga_prueba(psql, lit, enviar_mail=enviar, simular=True):
+    """Envío PUNTUAL (se lanza a mano, una vez): a quien cumplió el día 15 de prueba el 30/11 o el 1/12/2026
+    y sigue sin pagar, le avisa de una prórroga de 10 días y le pide el motivo en 1 clic (ver LEEME / doc de
+    estrategia). Por ahora SOLO CUENTA e informa, aunque se lance con simular=False: la actualización real
+    de accesos está pendiente de que Fede confirme el punto señalado junto a ACTUALIZAR_BD_CONFIRMADO."""
+    filas = candidatos_prorroga(psql, lit)
+    print(f'prorroga_prueba: {len(filas)} persona(s) cumplieron el día 15 el 30/11 o el 1/12/2026 y siguen sin pagar')
+    if not ACTUALIZAR_BD_CONFIRMADO:
+        print('prorroga_prueba: ACTUALIZAR_BD_CONFIRMADO=False, así que no se toca accesos ni se envía nada todavía '
+              '(falta confirmar con Fede cómo tratar el campo "origen"). Revisa avisos_prorroga.sql.')
+        return len(filas)
+    if simular:
+        return len(filas)
+    clave = os.environ.get('BREVO_API_KEY', '').strip().strip('"\'')
+    if not clave: print('prorroga_prueba: falta el secreto BREVO_API_KEY; no se envía nada'); return 0
+    remitente = os.environ.get('BREVO_SENDER', '').strip() or 'docentscv@gmail.com'
+    # Actualiza accesos: 10 días más desde el fin de los 15 de prueba, para quien siga sin pagar en este instante
+    # (una comprobación de más, por si alguien pagó entre el conteo y el envío).
+    fechas = ','.join(lit(f) for f in COHORTE_PRORROGA)
+    psql(f"""
+        update accesos set pagado_hasta = (prueba_inicio + (14 + {DIAS_EXTENSION}))
+        where prueba_inicio in ({fechas}) and (pagado_hasta is null or pagado_hasta < current_date)
+    """)
+    mails = 0
+    for r in filas[:MAXIMO]:
+        baja = f'{WEB}#baja={r["token"]}'
+        asunto_motivo = lambda m: urllib.parse.quote(f'Motivo (prueba DocentsCV): {m}')
+        enlaces = ''.join(
+            f'<p style="margin:4px 0"><a href="mailto:docentscv@gmail.com?subject={asunto_motivo(txt)}">{html.escape(txt)}</a></p>'
+            for _clave, txt in MOTIVOS_PRORROGA)
+        h = (f'<div style="font-family:Arial,sans-serif;font-size:15px;color:#1a2433;max-width:560px">'
+             f'<h2 style="margin:0 0 8px">🎁 10 días más de prueba, sin hacer nada</h2>'
+             f'<p style="margin:0 0 10px">Tu prueba de 15 días ha terminado y todavía no te has decidido a pagar. En vez de cerrarte '
+             f'el acceso, te damos <b>10 días más gratis</b> — ya están activos, no hace falta que hagas nada.</p>'
+             f'<p style="margin:0 0 6px"><b>¿Nos dices por qué no has pagado todavía?</b> Un clic y listo:</p>{enlaces}'
+             f'<p style="margin:16px 0 10px">Y si lo que quieres es conseguir la app gratis: en <b>Mi apartado → Ajustes</b> tienes tu '
+             f'código personal para invitar a compañeros. Si 3 se registran con él y pagan, tu curso es gratis.</p>'
+             f'<p style="margin:0 0 10px">Pasados estos 10 días no habrá más prórrogas automáticas.</p>'
+             f'<p style="margin:20px 0 6px"><a href="{WEB}" style="background:#0F7B8A;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;display:inline-block">Entrar en DocentsCV</a></p>'
+             f'<p style="font-size:12px;color:#667;margin-top:24px">Recibes este correo porque tu cuenta de DocentsCV sigue activa. <a href="{baja}">Dejar de recibir avisos por email</a>.</p></div>')
+        t = ('10 días más de prueba, sin hacer nada\n\nTu prueba de 15 días ha terminado y todavía no te has decidido a pagar. Te damos '
+             '10 días más gratis, ya están activos.\n\n¿Nos dices por qué? Responde a este correo con el motivo.\n\n'
+             f'Tu código de invitación está en Mi apartado → Ajustes: si 3 compañeros se registran con él y pagan, tu curso es gratis.\n\n'
+             f'Pasados estos 10 días no habrá más prórrogas automáticas.\n\nEntrar en DocentsCV: {WEB}\n\n'
+             f'Dejar de recibir avisos por email: {baja}\n')
+        try:
+            enviar_mail(clave, remitente, r['email'], '🎁 10 días más de prueba en DocentsCV (y nos encantaría saber por qué)', h, t, baja)
+            mails += 1
+        except urllib.error.HTTPError as e: print('prorroga_prueba: error de Brevo', e.code, e.read().decode()[:200])
+        except Exception as e: print('prorroga_prueba: error', repr(e)[:200])
+    print(f'prorroga_prueba: {mails} email(s) enviado(s), accesos extendidos para {len(filas)} persona(s)')
     return mails
 
 
