@@ -475,7 +475,8 @@ def recordar_push(psql, lit, enviar_mail=enviar, simular=False):
     return mails
 
 
-COHORTE_PRORROGA = ['2026-11-16', '2026-11-17']   # prueba_inicio de quienes cumplen 15 días el 30/11 y el 1/12/2026
+COHORTE_PRORROGA = ['2026-11-15', '2026-11-16']   # prueba_inicio de quienes cumplen 15 días el 30/11 y el 1/12/2026
+                                                   # (confirmado por diagnóstico: 51 con inicio 15/11, 7 con inicio 16/11)
 DIAS_EXTENSION = 10
 MOTIVOS_PRORROGA = [
     ('no_hecho_falta', 'Todavía no me ha hecho falta'),
@@ -483,11 +484,13 @@ MOTIVOS_PRORROGA = [
     ('precio', 'El precio no me convence'),
     ('olvido', 'Se me olvidó'),
 ]
-# OJO (pendiente de confirmar con Fede antes del primer envío real, ver avisos_prorroga.sql):
-# todavía no toca el campo `origen` de `accesos` en la actualización real porque no está confirmado
-# si ese campo es el mismo que distingue pagos reales de regalos, o si se usa también para
-# atribución de canal (redes/boca a boca). Hasta confirmarlo, ACTUALIZAR_BD se queda en False y
-# la función solo informa a cuántos afectaría (no escribe nada), aunque se lance con SIMULAR=false.
+# OJO (pendiente del visto bueno de Fede antes del primer envío real, no de una duda técnica):
+# el diagnóstico puntual del 2/12 confirmó que `accesos.origen` SOLO distingue el origen del acceso
+# (null = normal, 'regalo' = gratis, 'stripe' = pago), no el canal de captación (eso se mide aparte).
+# Por eso la actualización de abajo marca origen='regalo' en estas 58 cuentas: así no cuentan como
+# pago real en el panel de administración ni en el embudo, solo como prórroga gratuita. Aun así,
+# ACTUALIZAR_BD_CONFIRMADO se queda en False hasta que Fede diga que se envíe de verdad (afecta a
+# datos de pago de 58 personas reales y envía un correo a cada una; no tiene vuelta atrás fácil).
 ACTUALIZAR_BD_CONFIRMADO = False
 
 def candidatos_prorroga(psql, lit):
@@ -528,7 +531,7 @@ def prorroga_prueba(psql, lit, enviar_mail=enviar, simular=True):
     # (una comprobación de más, por si alguien pagó entre el conteo y el envío).
     fechas = ','.join(lit(f) for f in COHORTE_PRORROGA)
     psql(f"""
-        update accesos set pagado_hasta = (prueba_inicio + (14 + {DIAS_EXTENSION}))
+        update accesos set pagado_hasta = (prueba_inicio + (14 + {DIAS_EXTENSION})), origen = 'regalo'
         where prueba_inicio in ({fechas}) and (pagado_hasta is null or pagado_hasta < current_date)
     """)
     mails = 0
