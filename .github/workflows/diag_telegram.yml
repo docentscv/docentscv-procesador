@@ -1,0 +1,17 @@
+name: Diagnóstico temporal de solo lectura (telegram)
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar psql
+        run: |
+          if command -v psql >/dev/null; then exit 0; fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+      - name: Diagnóstico
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python3 diagnosticar_telegram.py
