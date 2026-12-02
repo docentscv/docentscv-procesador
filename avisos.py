@@ -515,12 +515,12 @@ def prorroga_prueba(psql, lit, enviar_mail=enviar, simular=True):
     """Envío PUNTUAL (se lanza a mano, una vez): a quien cumplió el día 15 de prueba el 30/11 o el 1/12/2026
     y sigue sin pagar, le avisa de una prórroga de 10 días y le pide el motivo en 1 clic (ver LEEME / doc de
     estrategia). Por ahora SOLO CUENTA e informa, aunque se lance con simular=False: la actualización real
-    de accesos está pendiente de que Fede confirme el punto señalado junto a ACTUALIZAR_BD_CONFIRMADO."""
+    de accesos y el envío de los correos están pendientes del visto bueno de Fede (ACTUALIZAR_BD_CONFIRMADO)."""
     filas = candidatos_prorroga(psql, lit)
     print(f'prorroga_prueba: {len(filas)} persona(s) cumplieron el día 15 el 30/11 o el 1/12/2026 y siguen sin pagar')
     if not ACTUALIZAR_BD_CONFIRMADO:
         print('prorroga_prueba: ACTUALIZAR_BD_CONFIRMADO=False, así que no se toca accesos ni se envía nada todavía '
-              '(falta confirmar con Fede cómo tratar el campo "origen"). Revisa avisos_prorroga.sql.')
+              '(falta el visto bueno de Fede para el envío real). Pon ACTUALIZAR_BD_CONFIRMADO=True en avisos.py cuando lo confirme.')
         return len(filas)
     if simular:
         return len(filas)
