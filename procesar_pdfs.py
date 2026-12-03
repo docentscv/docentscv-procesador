@@ -183,7 +183,9 @@ def descargar(archivo, destino):
     except Exception as e: raise Fallo('No he podido descargar el PDF del almacén: ' + str(e))
 
 def interpretar_nombre(nombre, cuerpo):
-    m = re.match(r'^(\d{2})(\d{2})(\d{2})_lis_(mae|sec)\.pdf$', nombre.strip(), re.I)
+    # El sufijo final opcional (p.ej. "_R6P00P0") es porque desde dic-2026 la Conselleria a veces añade un
+    # código de expediente al nombre del PDF de 'continua' (261203_lis_mae_R6P00P0.pdf en vez de 261203_lis_mae.pdf).
+    m = re.match(r'^(\d{2})(\d{2})(\d{2})_lis_(mae|sec)(?:_[^.]+)?\.pdf$', nombre.strip(), re.I)
     if not m: raise Fallo('El nombre del archivo debe ser como lo publica la Conselleria: AAMMDD_lis_mae.pdf o AAMMDD_lis_sec.pdf (por ejemplo 261022_lis_mae.pdf).')
     if (m.group(4).lower() == 'mae') != (cuerpo == 'maestros'): raise Fallo('El nombre del archivo no coincide con el cuerpo elegido al subirlo (maestros / otros).')
     return f'20{m.group(1)}-{m.group(2)}-{m.group(3)}'
