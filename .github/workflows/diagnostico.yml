@@ -1,0 +1,11 @@
+name: Diagnostico temporal
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Diagnosticar
+        run: python3 diagnosticar_dificil.py
