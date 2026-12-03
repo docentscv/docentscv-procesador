@@ -19,7 +19,9 @@ PAGINAS = [
     ('https://ceice.gva.es/es/web/rrhh-educacion/convocatoria-y-peticion-telematica6', {'pue': 'dificil'}),
     ('https://ceice.gva.es/es/web/rrhh-educacion/resolucion1',                          {'pue': 'dificil', 'par': 'dificil_adj'}),
 ]
-NOM = re.compile(r'^(\d{2})(\d{2})(\d{2})_(lis_mae|lis_sec|pue_prov|pue_def|par)\.pdf$', re.I)
+# El sufijo final opcional (p.ej. "_R6P00P0") es porque desde dic-2026 la Conselleria a veces añade un
+# código de expediente al nombre del PDF de 'continua' (261203_lis_mae_R6P00P0.pdf en vez de 261203_lis_mae.pdf).
+NOM = re.compile(r'^(\d{2})(\d{2})(\d{2})_(lis_mae|lis_sec|pue_prov|pue_def|par)(?:_[^.]+)?\.pdf$', re.I)
 
 
 def toca_ahora(ahora=None):
@@ -49,7 +51,7 @@ def candidatos(hoy=None):
             if tipo == 'dificil' and m.group(4).lower() == 'pue_prov' and any(x[0].lower() == n.lower().replace('pue_prov', 'pue_def') for x in out): continue   # si ya está el definitivo, el provisional sobra
             if not tipo or (n, tipo) in vistos: continue
             vistos.add((n, tipo))
-            cuerpo = ('maestros' if n.lower().endswith('_lis_mae.pdf') else 'otros') if tipo == 'continua' else 'todos'
+            cuerpo = ('maestros' if m.group(4).lower() == 'lis_mae' else 'otros') if tipo == 'continua' else 'todos'
             out.append((n, u, tipo, cuerpo))
     out = [x for x in out if not (x[2] == 'dificil' and x[0].lower().endswith('pue_prov.pdf') and any(y[0].lower() == x[0].lower().replace('pue_prov', 'pue_def') for y in out))]
     out.sort(key=lambda x: x[0].lower().endswith('pue_def.pdf'))   # primero provisionales, luego definitivos
