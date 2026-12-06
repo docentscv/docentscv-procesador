@@ -475,6 +475,60 @@ def recordar_push(psql, lit, enviar_mail=enviar, simular=False):
     return mails
 
 
+# ---------- envío puntual: presentar los avisos personalizados (Telegram + email) ----------
+def recordar_canales(psql, lit, enviar_mail=enviar, simular=False):
+    """Envío puntual (se lanza a mano, no en cada pasada) a quien tiene la cuenta activa hoy (prueba o pagado)
+    y email conocido, contándole que puede recibir avisos PERSONALIZADOS a sus plazas y su posición, tanto
+    por Telegram (bot @docentscv_robot) como por email. Se envía independientemente de si ya tiene marcado
+    «avisos» o no, porque es precisamente lo que se le está explicando que puede activar."""
+    clave = os.environ.get('BREVO_API_KEY', '').strip().strip('"\'')
+    if not clave and not simular: print('recordar_canales: falta el secreto BREVO_API_KEY; no se envía nada'); return 0
+    remitente = os.environ.get('BREVO_SENDER', '').strip() or 'docentscv@gmail.com'
+    txt = psql("""
+        select coalesce(jsonb_agg(t), '[]'::jsonb) from (
+            select p.id as user_id, p.avisos_token as token, au.email as email
+            from perfiles p
+            join auth.users au on au.id = p.id
+            join accesos a on a.user_id = p.id
+            where au.email is not null
+            and (a.pagado_hasta >= current_date or a.prueba_inicio >= current_date - 14)
+            and not exists (select 1 from admins x where x.user_id = p.id)
+        ) t
+    """, tuples=True).strip()
+    filas = json.loads(txt or '[]')
+    print(f'recordar_canales: {len(filas)} destinatario(s) con cuenta activa hoy y email conocido')
+    if simular: return len(filas)
+    mails = 0
+    for r in filas[:MAXIMO]:
+        baja = f'{WEB}#baja={r["token"]}'
+        h = (f'<div style="font-family:Arial,sans-serif;font-size:15px;color:#1a2433;max-width:560px">'
+             f'<h2 style="margin:0 0 10px">🔔📲 Avisos personalizados, solo para ti</h2>'
+             f'<p style="margin:0 0 10px">DocentsCV puede avisarte en cuanto cambie algo en TUS bolsas, sin que tengas que entrar a mirar. '
+             f'Puedes activar uno de los dos canales, o los dos:</p>'
+             f'<p style="margin:0 0 4px"><b>📲 Telegram</b> — un bot (@docentscv_robot) te escribe solo a ti:</p>'
+             f'<ul style="margin:0 0 10px;padding-left:20px">'
+             f'<li>en cuanto salgan plazas de tu especialidad (con la más cercana a tu casa, si nos indicas dónde vives)</li>'
+             f'<li>cada miércoles, cuántas personas tienes delante en tus bolsas</li></ul>'
+             f'<p style="margin:0 0 4px"><b>✉️ Email</b> — te llega un correo:</p>'
+             f'<ul style="margin:0 0 10px;padding-left:20px">'
+             f'<li>cuando te adjudican una plaza o vuelves a estar en la bolsa</li>'
+             f'<li>cuando salen plazas ofertadas en tus especialidades</li>'
+             f'<li>cada domingo, un resumen con tu posición de la semana</li></ul>'
+             f'<p style="margin:0 0 10px">Es opcional, tarda diez segundos y lo activas (o lo desactivas) cuando quieras desde <b>Mi apartado → Ajustes y avisos</b>.</p>'
+             f'<p style="margin:20px 0 6px"><a href="{WEB}" style="background:#0F7B8A;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;display:inline-block">Activar mis avisos</a></p>'
+             f'<p style="font-size:12px;color:#667;margin-top:24px">Recibes este correo porque tienes una cuenta activa en DocentsCV. <a href="{baja}">Dejar de recibir avisos por email</a>.</p></div>')
+        t = ('Avisos personalizados, solo para ti\n\n'
+             'DocentsCV puede avisarte en cuanto cambie algo en tus bolsas, sin que tengas que entrar a mirar. Puedes activar uno de estos dos canales, o los dos:\n\n'
+             '- Telegram: un bot (@docentscv_robot) te escribe solo a ti cuando salgan plazas de tu especialidad, y cada miércoles cuántas personas tienes delante.\n'
+             '- Email: un correo cuando te adjudican una plaza o vuelves a la bolsa, cuando salen plazas de tus especialidades, y un resumen cada domingo con tu posición.\n\n'
+             f'Actívalo en Mi apartado → Ajustes y avisos: {WEB}\n\nDejar de recibir avisos por email: {baja}\n')
+        try: enviar_mail(clave, remitente, r['email'], '🔔📲 Avisos personalizados a tus plazas y tu posición · DocentsCV', h, t, baja); mails += 1
+        except urllib.error.HTTPError as e: print('recordar_canales: error de Brevo', e.code, e.read().decode()[:200])
+        except Exception as e: print('recordar_canales: error', repr(e)[:200])
+    print(f'recordar_canales: {mails} email(s) enviado(s)')
+    return mails
+
+
 COHORTE_PRORROGA = ['2026-11-15', '2026-11-16']   # prueba_inicio de quienes cumplen 15 días el 30/11 y el 1/12/2026
                                                    # (confirmado por diagnóstico: 51 con inicio 15/11, 7 con inicio 16/11)
 DIAS_EXTENSION = 10

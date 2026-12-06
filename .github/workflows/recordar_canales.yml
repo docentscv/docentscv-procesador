@@ -1,0 +1,40 @@
+# DocentsCV · Lanzar a mano el aviso de "avisos personalizados por Telegram y email" a quien tiene la
+# cuenta activa hoy (prueba o pagado) y email conocido. Se envía independientemente de si ya tiene marcado
+# "avisos" o no, porque es precisamente lo que se le está explicando que puede activar.
+# Por defecto SOLO SIMULA (cuenta a cuántos llegaría, no envía nada). Para enviarlo de verdad,
+# lanza este flujo a mano desde GitHub → Actions y pon "enviar de verdad" en Sí.
+name: Presentar avisos personalizados (Telegram + email)
+on:
+  workflow_dispatch:
+    inputs:
+      enviar_de_verdad:
+        description: '¿Enviar de verdad? (si no, solo cuenta a cuántos llegaría)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  recordar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar psql
+        run: |
+          if command -v psql >/dev/null; then echo "Ya estaba instalado"; exit 0; fi
+          if timeout 150 sudo apt-get update -qq -o Acquire::Retries=1 -o Acquire::http::Timeout=15 \
+             && timeout 150 sudo apt-get install -y -qq -o Acquire::Retries=1 -o Acquire::http::Timeout=15 postgresql-client; then
+            exit 0
+          fi
+          echo "::warning::Los servidores de Ubuntu no responden; instalo psql desde conda-forge"
+          cd "$HOME"
+          curl -fsSL --retry 5 --retry-delay 5 https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj bin/micromamba
+          ./bin/micromamba create -y -q -r "$HOME/mamba" -p "$HOME/herr" -c conda-forge postgresql
+          echo "$HOME/herr/bin" >> "$GITHUB_PATH"
+      - name: Enviar aviso
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          BREVO_SENDER: ${{ secrets.BREVO_SENDER }}
+          SIMULAR: ${{ inputs.enviar_de_verdad == true && 'false' || 'true' }}
+        run: python3 recordar_canales.py
